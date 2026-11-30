@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dohoon · Ratings</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+  :root {
+    --bg: #f3f4f6; --card: #ffffff; --ink: #15171c; --ink-2: #3d414b; --muted: #747a87;
+    --line: #e6e8ec; --soft: #f4f5f7; --accent: #3b3f48;
+    --up: #2f9e5b; --down: #d6453d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1115; --card: #171a20; --ink: #eceef2; --ink-2: #c3c7d0; --muted: #8b919e;
+            --line: #262a32; --soft: #1d2027; --up: #4cc27d; --down: #f06a62; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.5 "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont,
+          "Apple SD Gothic Neo", "Segoe UI", Roboto, sans-serif;
+    font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; }
+  .page { max-width: 1440px; margin: 0 auto; padding: 28px 28px 56px; }
+
+  /* Platform tabs: plain text, the active one underlined */
+  .tabs { display: flex; gap: 22px; margin-bottom: 26px; border-bottom: 1px solid var(--line); }
+  .tab { display: flex; align-items: baseline; gap: 7px; border: 0; background: none; cursor: pointer;
+         color: var(--muted); font-size: 14px; font-weight: 600; padding: 0 0 10px; margin-bottom: -1px;
+         border-bottom: 2px solid transparent; transition: color .15s; }
+  .tab:hover { color: var(--ink); }
+  .tab .r { font-weight: 600; color: var(--rc); }
+  .tab.on { color: var(--ink); border-bottom-color: var(--ink); }
+  .tab:focus-visible, .seg button:focus-visible, .chip:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  #view { transition: opacity .16s ease, transform .16s ease; }
+  #view.out { opacity: 0; transform: translateY(3px); }
+
+  /* Header: handle + compact stats on one baseline */
+  header { display: flex; align-items: flex-end; gap: 14px 40px; flex-wrap: wrap; margin-bottom: 20px; }
+  h1 { margin: 0; font-size: 44px; line-height: 1; letter-spacing: -.035em; font-weight: 720; }
+  .rank { font-size: 13px; font-weight: 600; margin-top: 8px; display: flex; align-items: center; gap: 10px; }
+  .updated { font-size: 12px; color: var(--muted); margin-left: auto; padding-bottom: 4px; }
+  .stats { display: flex; align-items: flex-end; padding-bottom: 2px; }
+  .stat { padding: 0 20px; }
+  .stat:first-child { padding-left: 0; }
+  .stat + .stat { border-left: 1px solid var(--line); }
+  .stat .k { font-size: 12px; color: var(--muted); }
+  .stat .v { font-size: 22px; font-weight: 650; line-height: 1.2; letter-spacing: -.01em; white-space: nowrap; }
+  .stat .v small { font-size: 12px; font-weight: 600; margin-left: 5px; letter-spacing: 0; }
+  .pill { font-size: 12px; font-weight: 500; color: var(--ink-2); background: var(--card);
+          border: 1px solid var(--line); border-radius: 6px; padding: 1px 8px; }
+
+  /* One board, three columns split by hairlines */
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(235px, 265px) minmax(250px, 285px);
+          grid-template-areas: "chart list dist"; align-items: stretch;
+          background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .c-chart { grid-area: chart; }
+  .c-list { grid-area: list; border-left: 1px solid var(--line); }
+  .c-dist { grid-area: dist; border-left: 1px solid var(--line); }
+  /* Equal heights: the distribution column sets the row height; the chart and
+     the list stretch to it (their own content is given zero flex-basis). */
+  .c-chart, .c-list, .c-dist { display: flex; flex-direction: column; min-height: 0; }
+  @media (min-width: 1021px) {
+    .c-list .tbl-wrap { flex: 1 1 0; min-height: 0; max-height: none; }
+  }
+  @media (min-width: 1101px) {
+    .c-chart #chart { flex: 1 1 0; min-height: 320px; display: flex; flex-direction: column; }
+    .c-chart #chart svg { flex: 1 1 0; height: auto; min-height: 0; }
+  }
+  @media (max-width: 1100px) {
+    .grid { grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); grid-template-areas: "chart chart" "list dist"; }
+    .c-list { border-left: 0; border-top: 1px solid var(--line); }
+    .c-dist { border-top: 1px solid var(--line); }
+  }
+  .card-h { display: flex; justify-content: space-between; align-items: center; gap: 10px;
+            padding: 16px 18px 10px; flex-wrap: wrap; min-height: 54px; }
+  .card-h h2, .dist-head h2 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -.005em; }
+
+  #chart { position: relative; padding: 0 10px 6px 4px; }
+  #chart svg { display: block; width: 100%; height: 440px; overflow: visible; }
+  .axis text { fill: var(--muted); font-size: 11px; }
+  .axis line { stroke: var(--line); }
+  .band-label { font-size: 10px; font-weight: 600; opacity: .75; }
+  .gap-line { stroke: var(--muted); stroke-dasharray: 2 4; opacity: .45; }
+  .gap-text { fill: var(--muted); font-size: 10px; }
+  .hover-line { stroke: var(--muted); stroke-width: 1; opacity: 0; }
+  .pt { transition: r .12s; cursor: pointer; }
+
+  #tip, #htip { background: var(--ink); color: var(--card); box-shadow: 0 6px 20px rgba(15,17,21,.16); }
+  #tip { position: absolute; pointer-events: none; opacity: 0; transition: opacity .1s;
+         border-radius: 8px; padding: 9px 11px; font-size: 12px; min-width: 168px; z-index: 2; }
+  #tip b { font-size: 13px; font-weight: 650; }
+  #tip .row { display: flex; justify-content: space-between; gap: 16px; }
+  #tip .row span:first-child { opacity: .6; }
+
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+              margin-right: 5px; vertical-align: 0; background: var(--muted); }
+  .legend i.hollow { background: transparent; border: 1.5px solid var(--muted); }
+
+  .chips { display: flex; gap: 2px; flex-wrap: wrap; }
+  .chip { border: 0; background: none; color: var(--muted); border-radius: 6px; padding: 2px 8px;
+          font-size: 12px; font-weight: 500; cursor: pointer; }
+  .chip:hover { color: var(--ink); }
+  .chip.on { background: var(--soft); color: var(--ink); font-weight: 600; }
+
+  .tbl-wrap { max-height: 476px; overflow-y: auto; overflow-x: hidden; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { position: sticky; top: 0; z-index: 1; background: var(--card); text-align: left; font-weight: 500;
+       color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line);
+       cursor: pointer; user-select: none; white-space: nowrap; }
+  th.num, td.num { text-align: right; }
+  th .arr { opacity: 0; margin-left: 3px; }
+  th.sorted { color: var(--ink-2); }
+  th.sorted .arr { opacity: 1; }
+  th:first-child, td:first-child { padding-left: 18px; }
+  th:last-child, td:last-child { padding-right: 18px; }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--soft); white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover, tbody tr.hl { background: var(--soft); }
+  td a { color: var(--ink); text-decoration: none; font-weight: 500; }
+  td a:hover { text-decoration: underline; text-underline-offset: 2px; }
+  td .date { color: var(--muted); }
+  .perf { font-weight: 650; }
+  .up { color: var(--up); } .down { color: var(--down); } .flat { color: var(--muted); }
+  .ur { color: var(--muted); font-size: 10px; margin-left: 5px; }
+  .badge { font-size: 10px; color: var(--muted); margin-left: 6px; }
+
+  footer { margin-top: 18px; font-size: 12px; color: var(--muted); }
+
+  /* Highlighted periods (e.g. military service) */
+  .per-label { font-size: 11px; font-weight: 650; fill: var(--ink-2); }
+  .per-sub { font-size: 10px; fill: var(--muted); }
+  .per-label, .per-sub { paint-order: stroke; stroke: var(--card); stroke-width: 3px; stroke-linejoin: round; }
+  tr.svc td { opacity: .45; }
+  tr.svc:hover td, tr.svc.hl td { opacity: .8; }
+  tr.period-row td { white-space: normal; line-height: 1.45; padding: 6px 18px; font-size: 11px;
+          color: var(--muted); background: var(--soft); border-bottom: 1px solid var(--line); }
+  tr.period-row b { color: var(--ink-2); font-weight: 600; }
+
+  /* Performance distribution column */
+  .dist-head { padding: 16px 18px 10px; min-height: 54px; }
+  .dist-sub { font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.45; }
+  .dist-body { padding: 4px 18px 16px; }
+  .dstats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+  .dstats .k { font-size: 12px; color: var(--muted); }
+  .dstats .v { font-size: 18px; font-weight: 650; line-height: 1.25; white-space: nowrap; }
+  .dstats .v small { display: block; font-size: 11px; font-weight: 500; }
+  #dsvg { display: block; width: 100%; height: 300px; overflow: visible; margin-top: 16px; }
+  .dl { font-size: 10px; font-weight: 600; paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
+
+  /* Hover tips for [data-tip] elements */
+  #htip { position: fixed; z-index: 10; pointer-events: none; opacity: 0; transition: opacity .08s;
+          font-size: 12px; line-height: 1.4; padding: 6px 9px; border-radius: 7px; max-width: 260px; }
+  [data-tip] { cursor: default; }
+
+  /* X-axis mode toggle */
+  .h-left { display: flex; align-items: center; gap: 12px; }
+  .seg { display: inline-flex; padding: 2px; background: var(--soft); border-radius: 7px; }
+  .seg button { border: 0; background: transparent; color: var(--muted); font-size: 12px;
+                font-weight: 500; padding: 2px 10px; border-radius: 5px; cursor: pointer; }
+  .seg button.on { background: var(--card); color: var(--ink); font-weight: 600;
+                   box-shadow: 0 0 0 1px var(--line); }
+
+  @media (max-width: 1020px) {
+    .grid { grid-template-columns: 1fr; grid-template-areas: "chart" "list" "dist"; }
+    .c-list, .c-dist { border-left: 0; border-top: 1px solid var(--line); }
+    .tbl-wrap { max-height: none; }
+  }
+  @media (max-width: 620px) {
+    .page { padding: 20px 16px 40px; }
+    .stat { padding: 0 12px; }
+    .stat .v { font-size: 18px; }
+    h1 { font-size: 34px; }
+    #chart svg { height: 320px; }
+  }
+  @media (min-width: 621px) and (max-width: 1100px) {
+    .dstats { grid-template-columns: repeat(4, 1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <nav class="tabs" id="tabs" role="tablist"></nav>
+  <div id="view">
+  <header>
+    <div>
+      <h1 id="handle"></h1>
+      <div class="rank" id="rank"></div>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="updated" id="updated"></div>
+  </header>
+
+  <section class="grid">
+    <div class="card c-chart">
+      <div class="card-h">
+        <div class="h-left"><h2>Rating history</h2>
+          <div class="seg" id="xmode" role="group" aria-label="X axis">
+            <button data-m="index" class="on">Contest</button><button data-m="time">Time</button>
+          </div>
+        </div>
+        <div class="legend" id="legend"></div>
+      </div>
+      <div id="chart"><svg id="svg"></svg><div id="tip"></div></div>
+    </div>
+
+    <div class="card c-list">
+      <div class="card-h">
+        <h2>Contests</h2>
+        <div class="chips" id="chips"></div>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr>
+            <th data-k="name">Contest<span class="arr"></span></th>
+            <th data-k="date">Date<span class="arr"></span></th>
+            <th data-k="perf" class="num">Perf<span class="arr"></span></th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card c-dist">
+      <div class="dist-head">
+        <h2>Recent performance</h2>
+        <div class="dist-sub" id="dsub"></div>
+      </div>
+      <div class="dist-body">
+        <div class="dstats" id="dstats"></div>
+        <svg id="dsvg"></svg>
+      </div>
+    </div>
+  </section>
+
+  <footer id="note"></footer>
+  </div>
+</div>
+
+<div id="htip"></div>
+<script id="data" type="application/json">{"profiles": [{"key": "atcoder", "platform": "AtCoder", "accent": "#3b3f48", "handle": "dohoon", "zones": [{"low": 0, "high": 400, "color": "#8b8f98", "label": "Gray"}, {"low": 400, "high": 800, "color": "#9a6a3a", "label": "Brown"}, {"low": 800, "high": 1200, "color": "#3a9a4a", "label": "Green"}, {"low": 1200, "high": 1600, "color": "#16a2b0", "label": "Cyan"}, {"low": 1600, "high": 2000, "color": "#3b63e0", "label": "Blue"}, {"low": 2000, "high": 2400, "color": "#c2a20c", "label": "Yellow"}, {"low": 2400, "high": 2800, "color": "#ee8a1c", "label": "Orange"}, {"low": 2800, "high": 9999, "color": "#e04848", "label": "Red"}], "entries": [{"id": "abc197", "name": "ABC 197", "tag": "ABC", "url": "https://atcoder.jp/contests/abc197/standings/virtual", "date": "2022-09-18T12:11:20", "perf": 1659, "rated": true, "rating": 459, "delta": null}, {"id": "abc270", "name": "ABC 270", "tag": "ABC", "url": "https://atcoder.jp/contests/abc270/standings/virtual", "date": "2022-09-25T12:03:00", "perf": 1864, "rated": true, "rating": 1026, "delta": 567}, {"id": "abc271", "name": "ABC 271", "tag": "ABC", "url": "https://atcoder.jp/contests/abc271/standings/virtual", "date": "2022-10-02T12:13:00", "perf": 984, "rated": true, "rating": 994, "delta": -32}, {"id": "abc272", "name": "ABC 272", "tag": "ABC", "url": "https://atcoder.jp/contests/abc272/standings/virtual", "date": "2022-10-09T10:11:00", "perf": 1042, "rated": true, "rating": 988, "delta": -6}, {"id": "abc273", "name": "ABC 273", "tag": "ABC", "url": "https://atcoder.jp/contests/abc273/standings/virtual", "date": "2022-10-17T00:20:05", "perf": 1158, "rated": true, "rating": 1011, "delta": 23}, {"id": "abc274", "name": "ABC 274", "tag": "ABC", "url": "https://atcoder.jp/contests/abc274/standings/virtual", "date": "2022-10-23T10:24:00", "perf": 1671, "rated": true, "rating": 1143, "delta": 132}, {"id": "abc269", "name": "ABC 269", "tag": "ABC", "url": "https://atcoder.jp/contests/abc269/standings/virtual", "date": "2022-10-30T11:50:00", "perf": 1361, "rated": true, "rating": 1174, "delta": 31}, {"id": "abc275", "name": "ABC 275", "tag": "ABC", "url": "https://atcoder.jp/contests/abc275/standings/virtual", "date": "2022-11-06T10:09:00", "perf": 981, "rated": true, "rating": 1144, "delta": -30}, {"id": "abc277", "name": "ABC 277", "tag": "ABC", "url": "https://atcoder.jp/contests/abc277/standings/virtual", "date": "2022-11-13T10:24:00", "perf": 1580, "rated": true, "rating": 1213, "delta": 69}, {"id": "abc278", "name": "ABC 278", "tag": "ABC", "url": "https://atcoder.jp/contests/abc278/standings/virtual", "date": "2022-11-20T10:38:00", "perf": 1338, "rated": true, "rating": 1228, "delta": 15}, {"id": "abc279", "name": "ABC 279", "tag": "ABC", "url": "https://atcoder.jp/contests/abc279/standings/virtual", "date": "2022-11-27T10:24:00", "perf": 726, "rated": true, "rating": 1172, "delta": -56}, {"id": "abc280", "name": "ABC 280", "tag": "ABC", "url": "https://atcoder.jp/contests/abc280/standings/virtual", "date": "2022-12-04T10:14:00", "perf": 1984, "rated": true, "rating": 1310, "delta": 138}, {"id": "abc281", "name": "ABC 281", "tag": "ABC", "url": "https://atcoder.jp/contests/abc281/standings/virtual", "date": "2022-12-11T10:23:00", "perf": 1740, "rated": true, "rating": 1371, "delta": 61}, {"id": "abc267", "name": "ABC 267", "tag": "ABC", "url": "https://atcoder.jp/contests/abc267/standings/virtual", "date": "2022-12-18T10:04:00", "perf": 2048, "rated": true, "rating": 1475, "delta": 104}, {"id": "abc268", "name": "ABC 268", "tag": "ABC", "url": "https://atcoder.jp/contests/abc268/standings/virtual", "date": "2022-12-25T10:13:00", "perf": 1192, "rated": true, "rating": 1445, "delta": -30}, {"id": "abc264", "name": "ABC 264", "tag": "ABC", "url": "https://atcoder.jp/contests/abc264/standings/virtual", "date": "2023-01-01T10:07:00", "perf": 1165, "rated": true, "rating": 1415, "delta": -30}, {"id": "abc263", "name": "ABC 263", "tag": "ABC", "url": "https://atcoder.jp/contests/abc263/standings/virtual", "date": "2023-01-08T10:35:00", "perf": 1639, "rated": true, "rating": 1443, "delta": 28}, {"id": "abc260", "name": "ABC 260", "tag": "ABC", "url": "https://atcoder.jp/contests/abc260/standings/virtual", "date": "2023-01-15T10:30:30", "perf": 1671, "rated": true, "rating": 1470, "delta": 27}, {"id": "abc286", "name": "ABC 286", "tag": "ABC", "url": "https://atcoder.jp/contests/abc286/standings/virtual", "date": "2023-01-29T10:20:00", "perf": 1583, "rated": true, "rating": 1483, "delta": 13}, {"id": "abc262", "name": "ABC 262", "tag": "ABC", "url": "https://atcoder.jp/contests/abc262/standings/virtual", "date": "2023-02-05T10:16:00", "perf": 1973, "rated": true, "rating": 1548, "delta": 65}, {"id": "arc150", "name": "ARC 150", "tag": "ARC", "url": "https://atcoder.jp/contests/arc150/standings/virtual", "date": "2023-02-14T10:09:30", "perf": 1599, "rated": true, "rating": 1553, "delta": 5}, {"id": "arc148", "name": "ARC 148", "tag": "ARC", "url": "https://atcoder.jp/contests/arc148/standings/virtual", "date": "2023-02-22T10:03:20", "perf": 1840, "rated": true, "rating": 1587, "delta": 34}, {"id": "arc157", "name": "ARC 157", "tag": "ARC", "url": "https://atcoder.jp/contests/arc157/standings/virtual", "date": "2023-02-26T10:00:00", "perf": 1760, "rated": true, "rating": 1607, "delta": 20}, {"id": "arc145", "name": "ARC 145", "tag": "ARC", "url": "https://atcoder.jp/contests/arc145/standings/virtual", "date": "2023-03-05T10:12:00", "perf": 1163, "rated": true, "rating": 1567, "delta": -40}, {"id": "arc177", "name": "ARC 177", "tag": "ARC", "url": "https://atcoder.jp/contests/arc177/standings/virtual", "date": "2024-11-05T19:15:00", "perf": 1792, "rated": true, "rating": 1593, "delta": 26}, {"id": "arc180", "name": "ARC 180", "tag": "ARC", "url": "https://atcoder.jp/contests/arc180/standings/virtual", "date": "2024-11-07T18:08:10", "perf": 1603, "rated": true, "rating": 1594, "delta": 1}, {"id": "arc166", "name": "ARC 166", "tag": "ARC", "url": "https://atcoder.jp/contests/arc166/standings/virtual", "date": "2025-05-15T15:20:00", "perf": 1951, "rated": true, "rating": 1637, "delta": 43}, {"id": "arc138", "name": "ARC 138", "tag": "ARC", "url": "https://atcoder.jp/contests/arc138/standings/virtual", "date": "2025-05-20T11:05:00", "perf": 1815, "rated": true, "rating": 1657, "delta": 20}, {"id": "arc146", "name": "ARC 146", "tag": "ARC", "url": "https://atcoder.jp/contests/arc146/standings/virtual", "date": "2025-07-28T21:51:00", "perf": 1422, "rated": true, "rating": 1634, "delta": -23}], "big_tag": "ARC", "note": "Ratings recomputed from virtual performances with AtCoder's official formula.", "periods": [{"start": "2025-10-27", "end": "2027-04-26", "label": "군 복무"}], "recent": {"days": 30, "min_in_window": 3, "fallback_count": 10}}, {"key": "codeforces", "platform": "Codeforces", "accent": "#1f8acb", "handle": "KimDohoon", "zones": [{"low": 0, "high": 1200, "color": "#8b8f98", "label": "Newbie"}, {"low": 1200, "high": 1400, "color": "#3a9a4a", "label": "Pupil"}, {"low": 1400, "high": 1600, "color": "#16a29a", "label": "Specialist"}, {"low": 1600, "high": 1900, "color": "#3b63e0", "label": "Expert"}, {"low": 1900, "high": 2100, "color": "#a245c4", "label": "Candidate Master"}, {"low": 2100, "high": 2300, "color": "#ee8a1c", "label": "Master"}, {"low": 2300, "high": 2400, "color": "#ee8a1c", "label": "International Master"}, {"low": 2400, "high": 2600, "color": "#e04848", "label": "Grandmaster"}, {"low": 2600, "high": 3000, "color": "#e04848", "label": "International GM"}, {"low": 3000, "high": 9999, "color": "#b52a2a", "label": "Legendary GM"}], "entries": [{"id": "2109", "name": "Div.2 #1025", "tag": "Div.2", "url": "https://codeforces.com/contest/2109", "date": "2025-07-07T18:25:00", "perf": 2010, "rated": true, "rating": 2010, "delta": null}, {"id": "2118", "name": "Div.2 #1030", "tag": "Div.2", "url": "https://codeforces.com/contest/2118", "date": "2025-07-08T00:01:00", "perf": 2018, "rated": true, "rating": 2014, "delta": 4}, {"id": "2103", "name": "Div.2 #1019", "tag": "Div.2", "url": "https://codeforces.com/contest/2103", "date": "2025-07-10T02:12:00", "perf": 2026, "rated": true, "rating": 2019, "delta": 5}, {"id": "2112", "name": "Edu #180", "tag": "Edu", "url": "https://codeforces.com/contest/2112", "date": "2025-07-10T14:21:00", "perf": 2365, "rated": true, "rating": 2119, "delta": 100}, {"id": "2107", "name": "Div.2 #1023", "tag": "Div.2", "url": "https://codeforces.com/contest/2107", "date": "2025-07-10T16:53:00", "perf": 1759, "rated": false, "rating": 2119, "delta": 0}, {"id": "2021", "name": "Div.2 #977", "tag": "Div.2", "url": "https://codeforces.com/contest/2021", "date": "2025-07-10T21:00:00", "perf": 1640, "rated": false, "rating": 2119, "delta": 0}, {"id": "1994", "name": "Div.1+2 #959", "tag": "Div.1+2", "url": "https://codeforces.com/contest/1994", "date": "2025-07-25T19:36:00", "perf": 1949, "rated": true, "rating": 2078, "delta": -41}, {"id": "2040", "name": "Div.2 #992", "tag": "Div.2", "url": "https://codeforces.com/contest/2040", "date": "2025-07-30T16:42:00", "perf": 2071, "rated": true, "rating": 2076, "delta": -2}, {"id": "2001", "name": "Div.2 #967", "tag": "Div.2", "url": "https://codeforces.com/contest/2001", "date": "2025-07-31T11:18:00", "perf": 1908, "rated": true, "rating": 2044, "delta": -32}, {"id": "2205", "name": "Div.2 #1083", "tag": "Div.2", "url": "https://codeforces.com/contest/2205", "date": "2026-03-14T10:55:00", "perf": 1756, "rated": true, "rating": 1993, "delta": -51}, {"id": "2194", "name": "Div.2 #1078", "tag": "Div.2", "url": "https://codeforces.com/contest/2194", "date": "2026-03-15T18:29:00", "perf": 2068, "rated": true, "rating": 2006, "delta": 13}, {"id": "2208", "name": "Div.2 #1086", "tag": "Div.2", "url": "https://codeforces.com/contest/2208", "date": "2026-03-20T18:13:00", "perf": 1944, "rated": true, "rating": 1996, "delta": -10}, {"id": "2192", "name": "Div.2 #1081", "tag": "Div.2", "url": "https://codeforces.com/contest/2192", "date": "2026-03-21T18:28:00", "perf": 1936, "rated": true, "rating": 1987, "delta": -9}, {"id": "2226", "name": "Div.2 #1095", "tag": "Div.2", "url": "https://codeforces.com/contest/2226", "date": "2026-05-01T18:20:00", "perf": 1735, "rated": true, "rating": 1952, "delta": -35}, {"id": "2209", "name": "Div.2 #1087", "tag": "Div.2", "url": "https://codeforces.com/contest/2209", "date": "2026-06-20T18:39:00", "perf": 1348, "rated": true, "rating": 1871, "delta": -81}], "big_tag": null, "note": "Ratings are an approximation (decayed average of virtual performances), not Codeforces' official Elo.", "periods": [{"start": "2025-10-27", "end": "2027-04-26", "label": "군 복무"}], "recent": {"days": 30, "min_in_window": 3, "fallback_count": 10}}]}</script>
+<script>
+(() => {
+  const ALL = JSON.parse(document.getElementById('data').textContent).profiles;
+  let D = ALL[0], E = D.entries, cur = 0;
+  const $ = id => document.getElementById(id);
+  const NS = 'http://www.w3.org/2000/svg';
+  const zoneOf = v => v == null ? null : (D.zones.find(z => v >= z.low && v < z.high) || D.zones[D.zones.length - 1]);
+  const colorOf = v => v == null ? '#9ca3af' : zoneOf(v).color;
+  const fmtDate = s => s.slice(0, 10).replaceAll('-', '.');
+  const day = e => e.date.slice(0, 10);
+  const PER = () => D.periods || [];
+  const perOf = e => PER().find(p => day(e) >= p.start && day(e) <= p.end);
+  const todayStr = (() => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); })();
+  const dLeft = p => Math.ceil((new Date(p.end + 'T00:00') - new Date(todayStr + 'T00:00')) / 864e5) + 1;
+  const ongoing = p => todayStr >= p.start && todayStr <= p.end;
+  const shortRange = p => `${p.start.slice(2).replaceAll('-', '.')} – ${p.end.slice(2).replaceAll('-', '.')}`;
+  const sign = d => d == null ? '—' : d > 0 ? '+' + d : d === 0 ? '±0' : String(d);
+  const cls = d => d == null || d === 0 ? 'flat' : d > 0 ? 'up' : 'down';
+  const el = (tag, attrs = {}, parent) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+
+  // ── Header & stats ──────────────────────────────────────────────
+  function renderHeader() {
+  const last = E[E.length - 1] || {};
+  const cur = last.rating;
+  document.documentElement.style.setProperty('--accent', D.accent);
+  const peakE = E.reduce((a, b) => (b.rating ?? -1) > (a?.rating ?? -1) ? b : a, null);
+  const bestE = E.reduce((a, b) => b.perf > (a?.perf ?? -1) ? b : a, null);
+  const rated = E.filter(e => e.rated).length;
+
+  document.title = `${D.handle} · ${D.platform}`;
+  $('handle').textContent = D.handle;
+  $('handle').style.color = colorOf(cur);
+  $('rank').innerHTML = cur != null ? `<span style="color:${colorOf(cur)}">${zoneOf(cur).label}</span>` : 'No rated contests yet';
+  PER().filter(ongoing).forEach(p => {
+    $('rank').insertAdjacentHTML('beforeend',
+      `<span class="pill">${p.icon ? p.icon + ' ' : ''}${p.label} 중, 전역까지 D-${dLeft(p)}</span>`);
+  });
+  $('updated').textContent = last.date ? `Last contest ${fmtDate(last.date)}` : '';
+
+  const stat = (k, v, tip, c, extra = '') => `<div class="stat"${tip ? ` data-tip="${tip}"` : ''}><div class="k">${k}</div>
+    <div class="v" style="color:${c || 'inherit'}">${v}${extra}</div></div>`;
+  $('stats').innerHTML =
+    stat('Current', cur ?? '—', last.delta != null ? `${sign(last.delta)} in the last contest` : '', colorOf(cur),
+         last.delta != null ? `<small class="${cls(last.delta)}">${sign(last.delta)}</small>` : '') +
+    stat('Peak', peakE?.rating ?? '—', peakE ? `${peakE.name} · ${fmtDate(peakE.date)}` : '', colorOf(peakE?.rating)) +
+    stat('Best perf', bestE?.perf ?? '—', bestE ? `${bestE.name} · ${fmtDate(bestE.date)}` : '', colorOf(bestE?.perf)) +
+    stat('Contests', E.length, rated === E.length ? 'all rated' : `${rated} rated`, null);
+
+  $('legend').innerHTML = E.some(e => !e.rated)
+    ? '<span><i></i>Rated</span><span><i class="hollow"></i>Unrated</span>' : '';
+  $('note').textContent = D.note || '';
+  }
+
+  // Date ticks for time mode: pick the finest step that keeps labels ≥ 46px apart.
+  function timeAxis(ax, xt, tMin, tMax, iw, ty) {
+    const pxPerDay = iw / ((tMax - tMin) / 864e5);
+    const steps = [[1, 'd'], [7, 'd'], [1, 'm'], [2, 'm'], [3, 'm'], [6, 'm'], [12, 'm'], [24, 'm']];
+    const [k, unit] = steps.find(([k, u]) => (u === 'd' ? k : k * 30.4) * pxPerDay >= 46) || steps[steps.length - 1];
+    const d = new Date(tMin); d.setHours(0, 0, 0, 0);
+    if (unit === 'm') { d.setDate(1); while (d.getTime() < tMin || d.getMonth() % Math.min(k, 12) !== 0 || (k > 12 && d.getFullYear() % (k / 12) !== 0)) d.setMonth(d.getMonth() + 1); }
+    let first = true;
+    for (; d.getTime() <= tMax; unit === 'm' ? d.setMonth(d.getMonth() + k) : d.setDate(d.getDate() + k)) {
+      const yy = String(d.getFullYear()).slice(2), mm = String(d.getMonth() + 1).padStart(2, '0'),
+            dd = String(d.getDate()).padStart(2, '0');
+      const newYear = d.getMonth() === 0 && (unit === 'm' || d.getDate() <= k);
+      let txt;
+      if (unit === 'm') txt = (newYear || k >= 12) ? `’${yy}` : (first ? `’${yy}.${mm}` : mm);
+      else txt = first || newYear ? `’${yy}.${mm}.${dd}` : `${mm}.${dd}`;
+      const t = el('text', { x: xt(d.getTime()), y: ty, 'text-anchor': 'middle' }, ax);
+      t.textContent = txt;
+      if (newYear || first) t.style.fontWeight = 600;
+      first = false;
+    }
+  }
+  let xMode = 'index';
+  $('xmode').addEventListener('click', ev => {
+    const b = ev.target.closest('button'); if (!b || b.dataset.m === xMode) return;
+    xMode = b.dataset.m;
+    $('xmode').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    chartShow(null); draw();
+  });
+
+  // ── Chart ───────────────────────────────────────────────────────
+  const svg = $('svg'), tip = $('tip'), chart = $('chart');
+  let points = [];
+
+  function draw() {
+    svg.innerHTML = '';
+    if (!E.length) return;
+    if (!svg.clientWidth) return;                    // hidden / not laid out yet
+    const W = Math.max(svg.clientWidth, 260), H = Math.max(svg.clientHeight, 220);
+    const m = { t: 18, r: 18, b: 34, l: 46 };
+    const iw = W - m.l - m.r, ih = H - m.t - m.b;
+
+    const vals = E.flatMap(e => e.rating != null ? [e.rating] : []);
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    const pad = Math.max(80, (hi - lo) * 0.15);
+    lo = Math.max(0, Math.floor((lo - pad) / 100) * 100);
+    hi = Math.ceil((hi + pad) / 100) * 100;
+
+    const n = E.length;
+    // Time mode: x = real date. The domain runs to today while a highlighted
+    // period is ongoing, so "now" is visible.
+    const timeMode = xMode === 'time';
+    const tms = str => new Date(str.length === 10 ? str + 'T00:00' : str).getTime();
+    let tMin = tms(E[0].date), tMax = tms(E[n - 1].date);
+    if (PER().some(ongoing)) tMax = Math.max(tMax, tms(todayStr));
+    { const padT = Math.max((tMax - tMin) * 0.015, 864e5); tMin -= padT; tMax += padT; }
+    const xt = t => m.l + ((t - tMin) / (tMax - tMin)) * iw;
+    // Timeline slots: each contest takes 1 unit; a highlighted period with
+    // no contests in it gets its own empty 1.6-unit slot at its date.
+    const empties = timeMode ? [] : PER().filter(p => !E.some(e => perOf(e) === p))
+                         .sort((a, b) => a.start < b.start ? -1 : 1);
+    // Empty slots get at least ~64px so their label fits (fixed-point on width).
+    let cx, slots, minP, maxP, sw = 1.2;
+    const layout = () => {
+      cx = []; slots = []; let cursor = 0, pi = 0;
+      const pushEmpty = () => {
+        slots.push({ p: empties[pi++], a: cursor - 0.3, b: cursor - 0.3 + sw, c: cursor - 0.3 + sw / 2 });
+        cursor += sw + 0.4;
+      };
+      E.forEach((e, i) => {
+        while (pi < empties.length && empties[pi].end < day(e)) pushEmpty();
+        cx[i] = cursor; cursor += 1;
+      });
+      while (pi < empties.length) pushEmpty();
+      minP = Math.min(0, ...slots.map(s => s.a));
+      maxP = Math.max(cx[n - 1], ...slots.map(s => s.b));
+    };
+    for (let k = 0; k < 8; k++) {
+      layout();
+      if (!slots.length || maxP === minP) break;
+      const unitPx = iw / (maxP - minP);
+      if (unitPx * sw >= 63) break;
+      sw = Math.min(64 / unitPx, (n + 1));
+    }
+    const xp = v => m.l + (maxP === minP ? iw / 2 : ((v - minP) / (maxP - minP)) * iw);
+    const x = timeMode ? (i => xt(tms(E[i].date))) : (i => xp(cx[i]));
+    const unit = timeMode ? 8 : xp(1) - xp(0);
+    const y = v => m.t + ih - ((v - lo) / (hi - lo)) * ih;
+
+    const defs = el('defs', {}, svg);
+    const clip = el('clipPath', { id: 'plot' }, defs);
+    el('rect', { x: m.l, y: m.t, width: iw, height: ih }, clip);
+
+    // Rating bands
+    const bands = el('g', { 'clip-path': 'url(#plot)' }, svg);
+    D.zones.forEach(z => {
+      if (z.high <= lo || z.low >= hi) return;
+      const y0 = y(Math.min(z.high, hi)), y1 = y(Math.max(z.low, lo));
+      el('rect', { x: m.l, y: y0, width: iw, height: y1 - y0, fill: z.color, opacity: .055 }, bands);
+      el('line', { x1: m.l, x2: m.l + iw, y1: y1, y2: y1, stroke: z.color, opacity: .22 }, bands);
+      if (y1 - y0 > 16) {
+        const t = el('text', { x: m.l + iw - 6, y: y0 + 13, 'text-anchor': 'end', fill: z.color, class: 'band-label' }, bands);
+        t.textContent = z.label;
+      }
+    });
+
+    // Y axis
+    const ax = el('g', { class: 'axis' }, svg);
+    const step = (hi - lo) > 1200 ? 400 : (hi - lo) > 500 ? 200 : 100;
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+      const t = el('text', { x: m.l - 8, y: y(v) + 4, 'text-anchor': 'end' }, ax);
+      t.textContent = v;
+    }
+
+    // Highlighted periods
+    const perG = el('g', {}, svg);
+    PER().forEach(p => {
+      const inside = E.map((e, i) => perOf(e) === p ? i : -1).filter(i => i >= 0);
+      const slot = slots.find(s => s.p === p);
+      let x0, x1;
+      if (timeMode) {
+        x0 = xt(tms(p.start)); x1 = xt(tms(p.end) + 864e5);
+        if (x1 < m.l || x0 > m.l + iw) return;
+      } else if (inside.length) { x0 = x(inside[0]) - unit / 2; x1 = x(inside[inside.length - 1]) + unit / 2; }
+      else if (slot) { x0 = xp(slot.a); x1 = xp(slot.b); }
+      else return;
+      x0 = Math.max(m.l, x0); x1 = Math.min(m.l + iw, x1);
+      el('rect', { x: x0, y: m.t, width: x1 - x0, height: ih, fill: 'var(--card)', opacity: .6 }, perG);
+      el('rect', { x: x0, y: m.t, width: x1 - x0, height: ih, fill: 'var(--muted)', opacity: .07 }, perG);
+      el('line', { x1: x0, x2: x0, y1: m.t, y2: m.t + ih, stroke: 'var(--muted)', opacity: .35 }, perG);
+      const mid = (x0 + x1) / 2;
+      const anchor = mid > m.l + iw - 60 ? 'end' : mid < m.l + 60 ? 'start' : 'middle';
+      const tx = anchor === 'end' ? x1 - 4 : anchor === 'start' ? x0 + 4 : mid;
+      const t1 = el('text', { x: tx, y: m.t + 16, 'text-anchor': anchor, class: 'per-label' }, perG);
+      t1.textContent = `${p.icon ? p.icon + ' ' : ''}${p.label}`;
+      const t2 = el('text', { x: tx, y: m.t + 30, 'text-anchor': anchor, class: 'per-sub' }, perG);
+      t2.textContent = shortRange(p);
+      if (ongoing(p)) {
+        const t3 = el('text', { x: tx, y: m.t + 43, 'text-anchor': anchor, class: 'per-sub' }, perG);
+        t3.textContent = `전역까지 D-${dLeft(p)}`;
+      }
+    });
+
+    if (timeMode) timeAxis(ax, xt, tMin, tMax, iw, H - m.b + 18);
+    // X axis (contest mode): label first contest of each month (or each day for short spans)
+    else {
+    const spanDays = (new Date(E[n - 1].date) - new Date(E[0].date)) / 864e5;
+    const byDay = spanDays < 62;
+    let prevKey = '', prevY = '', lastLabelX = -1e9;
+    E.forEach((e, i) => {
+      const key = e.date.slice(0, byDay ? 10 : 7), yr = e.date.slice(0, 4);
+      if (key === prevKey) return;
+      const px = x(i);
+      if (px - lastLabelX > (byDay ? 44 : 34)) {
+        const t = el('text', { x: px, y: H - m.b + 18, 'text-anchor': 'middle' }, ax);
+        const mo = e.date.slice(5, 7), dd = e.date.slice(8, 10);
+        const body = byDay ? `${mo}.${dd}` : mo;
+        t.textContent = yr !== prevY ? `’${yr.slice(2)}.${body}` : body;
+        if (yr !== prevY) t.style.fontWeight = 600;
+        lastLabelX = px;
+        prevY = yr;
+      }
+      prevKey = key;
+    });
+    }
+
+    // Long breaks (> 120 days) get a dashed divider, labels stacked if close
+    let lastGapX = -1e9, stack = 0;
+    for (let i = 1; i < n; i++) {
+      const days = (new Date(E[i].date) - new Date(E[i - 1].date)) / 864e5;
+      if (!timeMode && days > 120 && !slots.some(s => s.c > cx[i - 1] && s.c < cx[i])) {
+        const gx = (x(i) + x(i - 1)) / 2;
+        stack = gx - lastGapX < 70 ? stack + 1 : 0;
+        lastGapX = gx;
+        el('line', { x1: gx, x2: gx, y1: m.t, y2: m.t + ih, class: 'gap-line' }, svg);
+        const nearEnd = gx > m.l + iw - 60;
+        const t = el('text', { x: nearEnd ? gx - 4 : gx + 4, y: m.t + ih - 6 - stack * 13, class: 'gap-text',
+                               'text-anchor': nearEnd ? 'end' : 'start' }, svg);
+        const mo = Math.round(days / 30);
+        t.textContent = mo >= 12 ? `${(mo / 12).toFixed(1).replace('.0', '')}y gap` : `${mo}mo gap`;
+      }
+    }
+
+    // Line (segments coloured by the zone of their end-point)
+    const pts = E.map((e, i) => e.rating == null ? null : [x(i), y(e.rating), e.rating]);
+    const lineG = el('g', { 'clip-path': 'url(#plot)' }, svg);
+    const ridx = E.map((e, i) => pts[i] ? i : -1).filter(i => i >= 0);
+    let solid = '', dashed = '';
+    for (let k = 1; k < ridx.length; k++) {
+      const a = ridx[k - 1], b = ridx[k];
+      const seg = `M${pts[a][0].toFixed(1)},${pts[a][1].toFixed(1)}L${pts[b][0].toFixed(1)},${pts[b][1].toFixed(1)}`;
+      const off = perOf(E[a]) || perOf(E[b]) || slots.some(s => s.c > cx[a] && s.c < cx[b]);
+      if (off) dashed += seg; else solid += seg;
+    }
+    const lineAttrs = { fill: 'none', stroke: 'var(--ink-2)', 'stroke-width': 1.5, opacity: .7,
+                        'stroke-linejoin': 'round', 'stroke-linecap': 'round' };
+    el('path', { d: solid, ...lineAttrs }, lineG);
+    el('path', { d: dashed, ...lineAttrs, 'stroke-dasharray': '2 5', opacity: .4 }, lineG);
+
+    const hl = el('line', { class: 'hover-line', y1: m.t, y2: m.t + ih }, svg);
+
+    // Points
+    points = [];
+    E.forEach((e, i) => {
+      const p = pts[i]; if (!p) return;
+      const r = e.tag === D.big_tag ? 5.5 : 4;
+      const c = el('circle', {
+        cx: p[0], cy: p[1], r,
+        fill: e.rated ? colorOf(e.rating) : 'var(--card)',
+        stroke: e.rated ? 'var(--card)' : colorOf(e.rating),
+        'stroke-width': e.rated ? 1.5 : 2, class: 'pt', opacity: perOf(e) ? .45 : 1
+      }, svg);
+      c.dataset.r = r;
+      points.push({ i, x: p[0], y: p[1], c });
+    });
+
+    // Hover: nearest point by x
+    const overlay = el('rect', { x: m.l, y: 0, width: iw, height: H, fill: 'transparent' }, svg);
+    let active = null;
+    const show = idx => {
+      if (active) { active.c.setAttribute('r', active.c.dataset.r); highlightRow(null); }
+      if (idx == null) { tip.style.opacity = 0; hl.style.opacity = 0; active = null; return; }
+      const p = points.find(q => q.i === idx); if (!p) return;
+      active = p;
+      const e = E[idx];
+      p.c.setAttribute('r', +p.c.dataset.r + 2.5);
+      hl.setAttribute('x1', p.x); hl.setAttribute('x2', p.x); hl.style.opacity = .4;
+      const pe = perOf(e);
+      tip.innerHTML = `<b>${e.name}</b>${e.rated ? '' : ' <span style="opacity:.6">(unrated)</span>'}
+        ${pe ? `<div style="margin:2px 0">${pe.icon || ''} ${pe.label} 기간</div>` : ''}
+        <div style="opacity:.65;margin-bottom:6px">${e.date.slice(0, 16).replace('T', ' ')}</div>
+        <div class="row"><span>Perf</span><span style="color:${colorOf(e.perf)};filter:brightness(1.6)">${e.perf}</span></div>
+        <div class="row"><span>Rating</span><span>${e.rating ?? '—'} <span class="${cls(e.delta)}" style="filter:brightness(1.4)">${sign(e.delta)}</span></span></div>`;
+      const cw = chart.clientWidth, tw = tip.offsetWidth;
+      let tx = p.x + 16; if (tx + tw > cw - 4) tx = p.x - tw - 16;
+      tip.style.left = tx + 'px';
+      tip.style.top = Math.max(4, p.y - 40) + 'px';
+      tip.style.opacity = 1;
+      highlightRow(idx);
+    };
+    overlay.addEventListener('mousemove', ev => {
+      const bx = svg.getBoundingClientRect();
+      const mx = ev.clientX - bx.left;
+      let best = null, bd = Infinity;
+      for (const p of points) { const d = Math.abs(p.x - mx); if (d < bd) { bd = d; best = p; } }
+      show(best ? best.i : null);
+    });
+    overlay.addEventListener('mouseleave', () => show(null));
+    overlay.addEventListener('click', () => { if (active) window.open(E[active.i].url, '_blank'); });
+    chartShow = show;
+  }
+  let chartShow = () => {};
+
+  // ── Performance distribution ────────────────────────────────────
+  function recentSet() {
+    const R = D.recent || { days: 30, min_in_window: 3, fallback_count: 10 };
+    const since = new Date(new Date(todayStr + 'T00:00') - (R.days - 1) * 864e5);
+    const sinceStr = new Date(since - since.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+    const win = E.filter(e => day(e) >= sinceStr);
+    if (win.length >= R.min_in_window) return { list: win, label: `Last ${R.days} days` };
+    const list = E.slice(-R.fallback_count);
+    return { list, label: `Last ${list.length} contests`,
+             hint: `fewer than ${R.min_in_window} in the last ${R.days} days` };
+  }
+
+  function drawDist() {
+    const dsvg = $('dsvg');
+    dsvg.innerHTML = '';
+    const { list, label, hint } = recentSet();
+    $('dsub').innerHTML = list.length
+      ? `${label}<br>${fmtDate(list[0].date)} – ${fmtDate(list[list.length - 1].date)}`
+      : 'No contests';
+    if (hint) $('dsub').dataset.tip = `Not enough contests in the last 30 days — ${hint}, so using the last ${list.length}`;
+    else delete $('dsub').dataset.tip;
+    if (!list.length) { $('dstats').innerHTML = ''; return; }
+
+    const ps = list.map(e => e.perf), k = ps.length;
+    const sorted = [...ps].sort((a, b) => a - b);
+    const q = f => { const pos = (k - 1) * f, lo = Math.floor(pos), hi = Math.ceil(pos);
+                     return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo); };
+    const mean = ps.reduce((a, b) => a + b, 0) / k;
+    const med = q(.5), q1 = q(.25), q3 = q(.75);
+    const sd = k > 1 ? Math.sqrt(ps.reduce((a, b) => a + (b - mean) ** 2, 0) / (k - 1)) : 0;
+    const lastR = [...E].reverse().find(e => e.rating != null)?.rating;
+    const vs = lastR != null ? Math.round(mean - lastR) : null;
+
+    const ds = (kk, v, c, extra = '') => `<div><div class="k">${kk}</div><div class="v" style="color:${c || 'inherit'}">${v}${extra}</div></div>`;
+    $('dstats').innerHTML =
+      ds('Mean', Math.round(mean), colorOf(mean),
+         vs != null ? `<small class="${cls(vs)}">${sign(vs)} vs rating</small>` : '') +
+      ds('Median', Math.round(med), colorOf(med)) +
+      ds('Std dev', '±' + Math.round(sd)) +
+      ds('Range', `${sorted[0]}–${sorted[k - 1]}`);
+
+    // Vertical strip plot: perf on the y axis, box plot on the left,
+    // dots stacked sideways when they'd overlap.
+    if (!dsvg.clientWidth) return;
+    const W = dsvg.clientWidth, H = dsvg.clientHeight;
+    const m = { l: 34, r: 6, t: 8, b: 8 };
+    const ih = H - m.t - m.b;
+    const ext = [...ps, ...(lastR != null ? [lastR] : [])];
+    const lo = Math.floor((Math.min(...ext) - 60) / 100) * 100;
+    const hi = Math.ceil((Math.max(...ext) + 60) / 100) * 100;
+    const Y = v => m.t + ih - ((v - lo) / (hi - lo)) * ih;
+
+    D.zones.forEach(z => {
+      if (z.high <= lo || z.low >= hi) return;
+      const a = Y(Math.min(z.high, hi)), b = Y(Math.max(z.low, lo));
+      el('rect', { x: m.l, y: a, width: W - m.l - m.r, height: b - a, fill: z.color, opacity: .055 }, dsvg);
+    });
+    const ax = el('g', { class: 'axis' }, dsvg);
+    const step = hi - lo > 1200 ? 400 : hi - lo > 600 ? 200 : 100;
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+      const t = el('text', { x: m.l - 6, y: Y(v) + 4, 'text-anchor': 'end' }, ax); t.textContent = v;
+    }
+    el('line', { x1: m.l, x2: m.l, y1: m.t, y2: m.t + ih, stroke: 'var(--line)' }, dsvg);
+
+    // Box plot (whiskers = min..max)
+    const bx = m.l + 14;
+    el('line', { x1: bx, x2: bx, y1: Y(sorted[0]), y2: Y(sorted[k - 1]), stroke: 'var(--muted)', opacity: .6 }, dsvg);
+    el('rect', { x: bx - 5, y: Y(q3), width: 10, height: Math.max(2, Y(q1) - Y(q3)), rx: 3,
+                 fill: 'var(--card)', stroke: 'var(--muted)' }, dsvg);
+    el('line', { x1: bx - 5, x2: bx + 5, y1: Y(med), y2: Y(med), stroke: 'var(--ink)', 'stroke-width': 2 }, dsvg);
+
+    // Smooth density (Gaussian KDE) behind the dots. Bandwidth from
+    // Silverman's rule with an 80-point floor so 10 contests don't turn into
+    // spiky bumps; skipped below 5 contests where it would mostly be noise.
+    const R = 6, gap = 2 * R + 1, x0 = bx + 22, levels = [];
+    if (k >= 5) {
+      const iqr = q3 - q1;
+      const spread = Math.min(sd, iqr > 0 ? iqr / 1.34 : sd) || sd || 100;
+      const bw = Math.max(80, 0.9 * spread * Math.pow(k, -0.2));
+      const dens = v => ps.reduce((a, p) => a + Math.exp(-0.5 * ((v - p) / bw) ** 2), 0);
+      const vs = [];
+      for (let v = lo; v <= hi; v += (hi - lo) / 120) vs.push([v, dens(v)]);
+      const dmax = Math.max(...vs.map(d => d[1]));
+      const left = x0 - R - 2, width = W - m.r - left - 4;
+      const gid = 'kde' + D.key;
+      const grad = el('linearGradient', { id: gid, gradientUnits: 'userSpaceOnUse',
+                                          x1: 0, x2: 0, y1: Y(lo), y2: Y(hi) }, el('defs', {}, dsvg));
+      D.zones.forEach(z => {
+        if (z.high <= lo || z.low >= hi) return;
+        const f0 = (Math.max(z.low, lo) - lo) / (hi - lo), f1 = (Math.min(z.high, hi) - lo) / (hi - lo);
+        el('stop', { offset: f0, 'stop-color': z.color }, grad);
+        el('stop', { offset: f1, 'stop-color': z.color }, grad);
+      });
+      const pts = vs.map(([v, d]) => `${(left + (d / dmax) * width).toFixed(1)},${Y(v).toFixed(1)}`);
+      const area = `M${left},${Y(lo)}L${pts.join('L')}L${left},${Y(hi)}Z`;
+      el('path', { d: area, fill: `url(#${gid})`, opacity: .16 }, dsvg);
+      el('path', { d: 'M' + pts.join('L'), fill: 'none', stroke: `url(#${gid})`, 'stroke-width': 1.5,
+                   opacity: .8, 'stroke-linejoin': 'round' }, dsvg);
+    }
+
+    // Dots
+    const dotsMaxX = [];
+    [...list].sort((a, b) => a.perf - b.perf).forEach(e => {
+      const cy = Y(e.perf);
+      let lv = 0;
+      while ((levels[lv] ?? 1e9) < cy + gap && Math.abs(levels[lv] - cy) < gap) lv++;
+      levels[lv] = cy;
+      const cx = x0 + lv * gap;
+      dotsMaxX.push(cx);
+      const c = el('circle', { cx, cy, r: R,
+        fill: e.rated ? colorOf(e.perf) : 'var(--card)', stroke: e.rated ? 'var(--card)' : colorOf(e.perf),
+        'stroke-width': e.rated ? 1.5 : 2, opacity: perOf(e) ? .6 : 1 }, dsvg);
+      c.dataset.tip = `${e.name} · ${fmtDate(e.date)} · perf ${e.perf}`;
+    });
+
+    // Reference lines: mean and current rating, labels on the right
+    const refs = [{ v: mean, txt: `mean ${Math.round(mean)}`, dash: '4 3' }];
+    if (lastR != null) refs.push({ v: lastR, txt: `rating ${lastR}`, dash: '1 3' });
+    refs.sort((a, b) => b.v - a.v).forEach((r, i) => {
+      let ly = Y(r.v) - 4;
+      if (i > 0 && Math.abs(Y(r.v) - Y(refs[i - 1].v)) < 13) ly = Y(refs[i - 1].v) + 14;
+      el('line', { x1: m.l, x2: W - m.r, y1: Y(r.v), y2: Y(r.v), stroke: 'var(--ink)',
+                   'stroke-dasharray': r.dash, opacity: .5 }, dsvg);
+      const t = el('text', { x: W - m.r, y: ly, 'text-anchor': 'end', class: 'dl', fill: 'var(--ink)' }, dsvg);
+      t.textContent = r.txt;
+    });
+
+  }
+
+  // ── Table ───────────────────────────────────────────────────────
+  let filter = 'All', sortK = 'date', sortDir = -1;
+
+  function renderChips() {
+    const tags = [...new Set(E.map(e => e.tag))];
+    $('chips').innerHTML = (tags.length > 1 ? ['All', ...tags] : [])
+      .map(t => `<button class="chip${t === filter ? ' on' : ''}" data-t="${t}">${t}</button>`).join('');
+  }
+  $('chips').addEventListener('click', ev => {
+    const b = ev.target.closest('.chip'); if (!b) return;
+    filter = b.dataset.t;
+    document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b));
+    renderRows();
+  });
+  document.querySelectorAll('th').forEach(th => th.addEventListener('click', () => {
+    const k = th.dataset.k;
+    sortDir = sortK === k ? -sortDir : (k === 'name' ? 1 : -1);
+    sortK = k;
+    renderRows();
+  }));
+
+  function renderRows() {
+    const rows = E.map((e, i) => ({ ...e, i }))
+      .filter(e => filter === 'All' || e.tag === filter)
+      .sort((a, b) => {
+        const va = a[sortK] ?? -Infinity, vb = b[sortK] ?? -Infinity;
+        return (va < vb ? -1 : va > vb ? 1 : a.i - b.i) * sortDir;
+      });
+    // Divider rows for highlighted periods (date sort only): sits above the
+    // contests inside the period whichever direction the list runs.
+    let items = rows.map(e => ({ k: e.date, html: rowHtml(e) }));
+    if (sortK === 'date') {
+      PER().forEach(p => {
+        const k = sortDir < 0 ? p.end + 'T99' : p.start + 'T00';
+        items.push({ k, html: `<tr class="period-row"><td colspan="3">${p.icon ? p.icon + ' ' : ''}<b>${p.label}</b>&ensp;${shortRange(p)}</td></tr>` });
+      });
+      items.sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0) * sortDir);
+    }
+    $('rows').innerHTML = items.map(it => it.html).join('');
+    document.querySelectorAll('th').forEach(th => {
+      th.classList.toggle('sorted', th.dataset.k === sortK);
+      th.querySelector('.arr').textContent = sortDir > 0 ? '↑' : '↓';
+    });
+  }
+  function rowHtml(e) {
+    const pe = perOf(e);
+    return `<tr data-i="${e.i}"${pe ? ` class="svc" data-tip="${pe.label} 기간"` : ''}>
+      <td><a href="${e.url}" target="_blank" rel="noopener">${e.name}</a>${e.rated ? '' : '<span class="ur" data-tip="unrated">○</span>'}</td>
+      <td><span class="date" data-tip="${e.date.slice(0, 16).replace('T', ' ')}">${fmtDate(e.date).slice(2)}</span></td>
+      <td class="num"><span class="perf" style="color:${colorOf(e.perf)}">${e.perf}</span></td>
+</tr>`;
+  }
+  function highlightRow(i) {
+    document.querySelectorAll('#rows tr.hl').forEach(r => r.classList.remove('hl'));
+    if (i == null) return;
+    const r = document.querySelector(`#rows tr[data-i="${i}"]`);
+    if (r) { r.classList.add('hl'); r.scrollIntoView({ block: 'nearest' }); }
+  }
+  $('rows').addEventListener('mouseover', ev => {
+    const r = ev.target.closest('tr'); if (r) chartShow(r.dataset.i != null ? +r.dataset.i : null);
+  });
+  $('rows').addEventListener('mouseleave', () => chartShow(null));
+
+  // ── Hover tips ([data-tip]) — instant, works in sandboxed previews; tap on touch
+  const htip = $('htip');
+  const placeTip = (x, y) => {
+    const w = htip.offsetWidth, h = htip.offsetHeight;
+    let left = x + 12, top = y + 16;
+    if (left + w > innerWidth - 8) left = x - w - 12;
+    if (top + h > innerHeight - 8) top = y - h - 12;
+    htip.style.left = Math.max(8, left) + 'px'; htip.style.top = Math.max(8, top) + 'px';
+  };
+  let tipEl = null;
+  document.addEventListener('pointerover', ev => {
+    const t = ev.target.closest?.('[data-tip]');
+    if (t === tipEl) return;
+    tipEl = t;
+    if (!t) { htip.style.opacity = 0; return; }
+    htip.textContent = t.dataset.tip;
+    htip.style.opacity = 1;
+    placeTip(ev.clientX, ev.clientY);
+  });
+  document.addEventListener('pointermove', ev => { if (tipEl) placeTip(ev.clientX, ev.clientY); });
+  document.addEventListener('pointerdown', ev => {
+    if (ev.pointerType !== 'touch') return;
+    const t = ev.target.closest?.('[data-tip]');
+    tipEl = t || null;
+    if (!t) { htip.style.opacity = 0; return; }
+    htip.textContent = t.dataset.tip; htip.style.opacity = 1; placeTip(ev.clientX, ev.clientY);
+  });
+  window.addEventListener('scroll', () => { htip.style.opacity = 0; tipEl = null; }, true);
+
+  // ── Platform tabs ───────────────────────────────────────────────
+  const lastRating = P => { const r = P.entries.filter(e => e.rating != null); return r.length ? r[r.length - 1].rating : null; };
+  const pColor = (P, v) => v == null ? '#9ca3af' : (P.zones.find(z => v >= z.low && v < z.high) || P.zones[P.zones.length - 1]).color;
+  $('tabs').innerHTML = ALL.map((P, i) => {
+    const r = lastRating(P);
+    return `<button class="tab" role="tab" data-i="${i}" style="--c:${P.accent};--rc:${pColor(P, r)}">
+${P.platform}<span class="r">${r ?? ''}</span></button>`;
+  }).join('');
+  if (ALL.length < 2) $('tabs').style.display = 'none';
+
+  function select(i, animate = true) {
+    i = (i + ALL.length) % ALL.length;
+    const apply = () => {
+      cur = i; D = ALL[i]; E = D.entries; filter = 'All';
+      document.querySelectorAll('.tab').forEach(t => {
+        const on = +t.dataset.i === i;
+        t.classList.toggle('on', on); t.setAttribute('aria-selected', on);
+      });
+      chartShow(null);
+      renderHeader(); renderChips(); renderRows(); drawDist(); draw();   // dist first: it sets the row height
+      $('rows').parentElement.parentElement.scrollTop = 0;
+      try { history.replaceState(null, '', '#' + D.key); } catch (_) { /* sandboxed preview: no URL updates */ }
+    };
+    if (!animate) return apply();
+    $('view').classList.add('out');
+    setTimeout(() => { try { apply(); } finally { $('view').classList.remove('out'); } }, 140);
+  }
+  $('tabs').addEventListener('click', ev => {
+    const t = ev.target.closest('.tab');
+    if (t && +t.dataset.i !== cur) select(+t.dataset.i);
+  });
+  // ←/→ or 1/2 to switch platforms
+  window.addEventListener('keydown', ev => {
+    if (ev.target.closest?.('input, textarea, select') || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (ev.key === 'ArrowRight') select(cur + 1);
+    else if (ev.key === 'ArrowLeft') select(cur - 1);
+    else if (/^[1-9]$/.test(ev.key) && +ev.key <= ALL.length && +ev.key - 1 !== cur) select(+ev.key - 1);
+  });
+  window.addEventListener('hashchange', () => {
+    const i = ALL.findIndex(P => '#' + P.key === location.hash);
+    if (i >= 0 && i !== cur) select(i);
+  });
+
+  let start = 0;
+  try { start = Math.max(0, ALL.findIndex(P => '#' + P.key === location.hash)); } catch (_) {}
+  select(start, false);
+  let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { drawDist(); draw(); }, 80); });
+})();
+</script>
+</body>
+</html>
