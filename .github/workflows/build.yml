@@ -1,0 +1,39 @@
+name: Build rating page
+
+# Rebuilds index.html whenever the logs or the generator change, and commits it so
+# GitHub Pages (branch main, root) serves the new page.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'AtCoder/**'
+      - 'Codeforces/**'
+      - 'cp_rating/**'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-rating-page
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate index.html
+        run: python3 -m cp_rating show ac:dohoon cf:KimDohoon --data . -o index.html --no-open
+      - name: Commit if changed
+        run: |
+          if [ -z "$(git status --porcelain -- index.html)" ]; then
+            echo "index.html unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          git commit -m "Rebuild index.html"
+          git push
